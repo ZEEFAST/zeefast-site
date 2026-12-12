@@ -10,12 +10,12 @@ This repository contains a local-first hosting dashboard, a SQLite-backed site-d
 ## Run on a computer or Termux
 
 ```sh
-git clone https://github.com/ZEEFAST/zeefast-site.git
+git clone --branch copilot/zeefasty-cloud-fullstack --single-branch https://github.com/ZEEFAST/zeefast-site.git
 cd zeefast-site
 npm start
 ```
 
-On Termux, install Node.js and Git first:
+On Termux, install Node.js and Git before cloning:
 
 ```sh
 pkg update
@@ -23,7 +23,7 @@ pkg install nodejs-lts git
 node --version
 ```
 
-Open <http://127.0.0.1:8080/hosting.html> in a browser on the same device. Site drafts are stored in `data/zeefasty.sqlite`. Use `npm test` to run the backend checks.
+Open <http://127.0.0.1:8080/hosting.html> in a browser on the same device. Keep the Termux session running. Use `Ctrl+C` there to stop the app. Site drafts are stored in `data/zeefasty.sqlite`. Use `npm test` to run the backend checks. After the pull request is merged, clone the default branch without the `--branch` option.
 
 The server binds only to localhost because this MVP does not include user authentication or TLS. Do not expose it to a LAN, public server, tunnel, or reverse proxy. GitHub Pages can serve the static homepage but cannot run this backend.
 
