@@ -151,6 +151,27 @@ test('refuses Ollama endpoints outside loopback', () => {
   }), /must point to a service on this device/);
 });
 
+test('allows only a configured public proxy hostname and validates it', async () => {
+  const publicApp = createApp({
+    dbPath: join(tempDirectory, 'public-host.sqlite'),
+    ollamaUrl: '',
+    publicHost: 'panel.example.com'
+  });
+  const publicUrl = await listen(publicApp);
+  try {
+    assert.equal(await getWithHost(`${publicUrl}/api/health`, 'panel.example.com'), 200);
+    assert.equal(await getWithHost(`${publicUrl}/api/health`, 'attacker.example.com'), 403);
+  } finally {
+    await close(publicApp);
+  }
+
+  assert.throws(() => createApp({
+    dbPath: join(tempDirectory, 'invalid-host.sqlite'),
+    ollamaUrl: '',
+    publicHost: 'https://panel.example.com'
+  }), /PUBLIC_HOST must be a hostname only/);
+});
+
 test('rejects invalid and duplicate domains', async () => {
   const invalidHtml = await fetch(`${baseUrl}/api/sites`, {
     method: 'POST',

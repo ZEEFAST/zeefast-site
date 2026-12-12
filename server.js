@@ -36,6 +36,18 @@ function normalizeOllamaUrl(value) {
   return url.href.replace(/\/+$/, '');
 }
 
+function normalizePublicHost(value) {
+  if (!value) return '';
+  const host = value.trim().toLowerCase();
+  if (host.length > 253 || host.includes('/') || host.includes(':') || host.includes('@')) {
+    throw new Error('PUBLIC_HOST must be a hostname only, without scheme or port.');
+  }
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) {
+    throw new Error('PUBLIC_HOST must be a valid fully qualified domain name.');
+  }
+  return host;
+}
+
 function sendJson(response, status, value) {
   response.writeHead(status, {
     'Cache-Control': 'no-store',
@@ -135,9 +147,11 @@ function cleanHtmlDocument(content) {
 export function createApp({
   dbPath = resolve(process.env.DATA_DIR ?? resolve(APP_DIR, 'data'), 'zeefasty.sqlite'),
   ollamaUrl = process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434',
-  ollamaModel = process.env.OLLAMA_MODEL ?? DEFAULT_MODEL
+  ollamaModel = process.env.OLLAMA_MODEL ?? DEFAULT_MODEL,
+  publicHost = process.env.PUBLIC_HOST ?? ''
 } = {}) {
   const normalizedOllamaUrl = normalizeOllamaUrl(ollamaUrl);
+  const normalizedPublicHost = normalizePublicHost(publicHost);
   if (!/^[\w.:-]{1,120}$/.test(ollamaModel)) throw new Error('OLLAMA_MODEL contains unsupported characters.');
 
   mkdirSync(dirname(dbPath), { recursive: true });
@@ -172,8 +186,8 @@ export function createApp({
       } catch {
         throw new HttpError(403, 'Invalid request host.');
       }
-      if (!['127.0.0.1', 'localhost', '[::1]'].includes(requestHost)) {
-        throw new HttpError(403, 'This local-only app accepts requests from localhost only.');
+      if (!['127.0.0.1', 'localhost', '[::1]', normalizedPublicHost].includes(requestHost)) {
+        throw new HttpError(403, 'Requests must use localhost or the configured panel hostname.');
       }
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       if (url.pathname === '/api/health' && request.method === 'GET') {
