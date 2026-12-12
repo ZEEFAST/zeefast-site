@@ -5,6 +5,7 @@ on:
     branches: ["main", "copilot/zeefasty-cloud-fullstack"]
   pull_request:
     branches: ["main"]
+  workflow_dispatch:
 
 jobs:
   test:
