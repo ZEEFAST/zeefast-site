@@ -1,0 +1,21 @@
+[Unit]
+Description=ZEEFASTY Cloud panel
+After=network.target
+
+[Service]
+Type=simple
+User=zeefasty
+Group=zeefasty
+WorkingDirectory=/opt/zeefasty
+EnvironmentFile=/etc/zeefasty.env
+ExecStart=/usr/bin/env node /opt/zeefasty/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/zeefasty
+
+[Install]
+WantedBy=multi-user.target

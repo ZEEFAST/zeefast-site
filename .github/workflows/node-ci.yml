@@ -1,0 +1,26 @@
+name: ZEEFASTY Node.js CI
+
+on:
+  push:
+    branches: ["main", "copilot/zeefasty-cloud-fullstack"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          node --check server.js
+          node --check test/server.test.js
+      - name: Run backend integration tests
+        run: npm test
