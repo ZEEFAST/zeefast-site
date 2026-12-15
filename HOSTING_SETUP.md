@@ -10,8 +10,9 @@ A Node.js hosting dashboard, SQLite-backed site-draft API, and optional AI websi
 ## Run on a computer or Termux
 
 ```sh
-git clone --branch copilot/zeefasty-cloud-fullstack --single-branch https://github.com/ZEEFAST/zeefast-site.git
+git clone https://github.com/ZEEFAST/zeefast-site.git
 cd zeefast-site
+npm test
 npm start
 ```
 
@@ -23,7 +24,7 @@ pkg install nodejs-lts git
 node --version
 ```
 
-Open <http://127.0.0.1:8080/hosting.html> in a browser on the same device. Keep the Termux session running. Use `Ctrl+C` there to stop the app. Site drafts are stored in `data/zeefasty.sqlite`. Use `npm test` to run the backend checks. After the pull request is merged, clone the default branch without the `--branch` option.
+Open <http://127.0.0.1:8080/hosting.html> in a browser on the same device. Keep the Termux session running. Use `Ctrl+C` there to stop the app. Site drafts are stored in `data/zeefasty.sqlite`. To update the app, enter its folder and run `git pull --ff-only`.
 
 The app binds only to localhost. On a VPS, put it behind Caddy with HTTPS and basic authentication as described in the **Run it on a free-tier VPS** section of [README.md](README.md). Set `PUBLIC_HOST` to the exact panel DNS hostname in the service environment; do not expose port 8080. GitHub Pages can serve the static homepage but cannot run this backend.
 

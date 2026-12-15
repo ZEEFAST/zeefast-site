@@ -4,7 +4,7 @@ A local-first hosting dashboard and website-draft builder. It runs in Termux or 
 
 ## Step-by-step: Termux and your browser
 
-The full app needs Node.js 22.13 or newer. It uses Node's built-in SQLite module and has no npm packages to install. If you are using this before pull request #1 is merged, clone its feature branch:
+The full app needs Node.js 22.13 or newer. It uses Node's built-in SQLite module and has no npm packages to install.
 
 1. Install **Termux from F-Droid or its official GitHub release**, then open Termux.
 2. Install Node.js and Git:
@@ -21,11 +21,9 @@ The full app needs Node.js 22.13 or newer. It uses Node's built-in SQLite module
 3. Download this app:
 
    ```sh
-   git clone --branch copilot/zeefasty-cloud-fullstack --single-branch https://github.com/ZEEFAST/zeefast-site.git
+   git clone https://github.com/ZEEFAST/zeefast-site.git
    cd zeefast-site
    ```
-
-   After the pull request is merged, you can instead use `git clone https://github.com/ZEEFAST/zeefast-site.git` to get the default branch.
 
 4. Run its checks, then start the server:
 
@@ -68,11 +66,11 @@ ZEEFASTY can run on a free-tier VPS **you obtain from a cloud provider**. Free V
 1. Create an Ubuntu 24.04 VM through a provider's currently available free tier. Keep its firewall closed except SSH, HTTP, and HTTPS. Use SSH keys; restrict SSH to your address when the provider supports it.
 2. Create a DNS `A` record such as `panel.example.com` pointing to the VM's public IP. Wait for DNS to resolve.
 3. SSH into the VM and install Git, Node.js 22, and Caddy using the official instructions: [Node.js on Debian/Ubuntu](https://github.com/nodesource/distributions#installation-instructions) and [Caddy install](https://caddyserver.com/docs/install).
-4. Create a dedicated service account and clone the app branch:
+4. Create a dedicated service account and clone the app:
 
    ```sh
    sudo adduser --system --group --home /var/lib/zeefasty zeefasty
-   sudo git clone --branch copilot/zeefasty-cloud-fullstack --single-branch https://github.com/ZEEFAST/zeefast-site.git /opt/zeefasty
+   sudo git clone https://github.com/ZEEFAST/zeefast-site.git /opt/zeefasty
    sudo chown -R root:root /opt/zeefasty
    sudo chmod -R a-w /opt/zeefasty
    sudo install -d -o zeefasty -g zeefasty /var/lib/zeefasty
@@ -125,7 +123,7 @@ ZEEFASTY can run on a free-tier VPS **you obtain from a cloud provider**. Free V
 
 9. Visit `https://panel.example.com` in your browser and authenticate with the Caddy username/password. The app listens only on `127.0.0.1`; Caddy provides public HTTPS and authentication. Do not expose port 8080.
 
-To update, back up `/var/lib/zeefasty`, then pull the branch and restart the app:
+To update, back up `/var/lib/zeefasty`, then pull the latest default branch and restart the app:
 
 ```sh
 sudo git -C /opt/zeefasty pull --ff-only
