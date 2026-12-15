@@ -1,13 +1,15 @@
 import { createServer } from 'node:http';
-import { mkdirSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { chmodSync, constants, lstatSync, mkdirSync } from 'node:fs';
+import { lstat, mkdir, open, readFile, readdir, rename, unlink } from 'node:fs/promises';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 const APP_DIR = dirname(fileURLToPath(import.meta.url));
 const MAX_REQUEST_BYTES = 256 * 1024;
+const MAX_FILE_BYTES = 200 * 1024;
+const MAX_BACKUPS = 10;
 const MAX_PROMPT_CHARS = 6000;
 const MAX_HTML_CHARS = 180_000;
 const DEFAULT_MODEL = 'qwen2.5-coder:3b';
@@ -144,6 +146,58 @@ function cleanHtmlDocument(content) {
   return html;
 }
 
+function validateFilePath(value) {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 240) {
+    throw new HttpError(400, 'File path must be 1–240 characters.');
+  }
+  const segments = value.split('/');
+  if (segments.some((segment) => (
+    !segment ||
+    segment === '.' ||
+    segment === '..' ||
+    segment.startsWith('.') ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,99}$/.test(segment)
+  ))) {
+    throw new HttpError(400, 'Use simple file and folder names; hidden, dot, and parent paths are not allowed.');
+  }
+  return segments;
+}
+
+async function assertNoSymlinkPath(root, segments, { createDirectories = false, includeLast = true } = {}) {
+  let current = root;
+  const end = includeLast ? segments.length : Math.max(segments.length - 1, 0);
+  for (let index = 0; index < end; index += 1) {
+    current = join(current, segments[index]);
+    if (createDirectories) {
+      try {
+        await mkdir(current, { mode: 0o700 });
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+    }
+    let info;
+    try {
+      info = await lstat(current);
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new HttpError(404, 'File or folder not found.');
+      throw error;
+    }
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new HttpError(400, 'Symbolic links and non-directory path components are not allowed.');
+    }
+  }
+  const resolved = resolve(root, ...segments.slice(0, end));
+  const fromRoot = relative(root, resolved);
+  if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || resolve(resolved) !== resolved) {
+    throw new HttpError(400, 'File path is outside the managed files directory.');
+  }
+  return resolve(root, ...segments);
+}
+
+function backupName(id) {
+  return `zeefasty-${id}.sqlite`;
+}
+
 export function createApp({
   dbPath = resolve(process.env.DATA_DIR ?? resolve(APP_DIR, 'data'), 'zeefasty.sqlite'),
   ollamaUrl = process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434',
@@ -155,7 +209,25 @@ export function createApp({
   if (!/^[\w.:-]{1,120}$/.test(ollamaModel)) throw new Error('OLLAMA_MODEL contains unsupported characters.');
 
   mkdirSync(dirname(dbPath), { recursive: true });
+  const dataDirectory = dirname(resolve(dbPath));
+  const filesDirectory = resolve(dataDirectory, 'files');
+  const backupsDirectory = resolve(dataDirectory, 'backups');
+  const dataDirectoryInfo = lstatSync(dataDirectory);
+  if (dataDirectoryInfo.isSymbolicLink() || !dataDirectoryInfo.isDirectory()) {
+    throw new Error(`Data path must be a real directory: ${dataDirectory}`);
+  }
+  chmodSync(dataDirectory, 0o700);
+  mkdirSync(filesDirectory, { recursive: true, mode: 0o700 });
+  mkdirSync(backupsDirectory, { recursive: true, mode: 0o700 });
+  for (const directory of [filesDirectory, backupsDirectory]) {
+    const info = lstatSync(directory);
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new Error(`Managed data path must be a real directory: ${directory}`);
+    }
+    chmodSync(directory, 0o700);
+  }
   const database = new DatabaseSync(dbPath);
+  chmodSync(dbPath, 0o600);
   database.exec(`
     PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS sites (
@@ -191,11 +263,179 @@ export function createApp({
       }
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       if (url.pathname === '/api/health' && request.method === 'GET') {
-        return sendJson(response, 200, { ok: true, storage: 'sqlite', localOnly: true });
+        return sendJson(response, 200, {
+          ok: true,
+          storage: 'sqlite',
+          localOnly: !normalizedPublicHost,
+          publicHostConfigured: Boolean(normalizedPublicHost)
+        });
       }
 
       if (url.pathname === '/api/ai/status' && request.method === 'GET') {
         return sendJson(response, 200, await getOllamaStatus(normalizedOllamaUrl, ollamaModel));
+      }
+
+      if (url.pathname === '/api/files' && request.method === 'GET') {
+        const path = url.searchParams.get('path') ?? '';
+        const segments = path ? validateFilePath(path) : [];
+        const directory = await assertNoSymlinkPath(filesDirectory, segments);
+        const directoryInfo = await lstat(directory);
+        if (!directoryInfo.isDirectory()) throw new HttpError(400, 'Requested file path is not a folder.');
+        const entries = await readdir(directory, { withFileTypes: true });
+        if (entries.length > 500) throw new HttpError(413, 'This folder has too many entries; split it into smaller folders.');
+        const files = [];
+        for (const entry of entries) {
+          if (entry.name.startsWith('.') || !/^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,99}$/.test(entry.name)) continue;
+          const entryPath = join(directory, entry.name);
+          const info = await lstat(entryPath);
+          if (info.isSymbolicLink() || (!info.isDirectory() && !info.isFile())) continue;
+          files.push({
+            name: entry.name,
+            path: path ? `${path}/${entry.name}` : entry.name,
+            type: info.isDirectory() ? 'directory' : 'file',
+            size: info.isFile() ? info.size : null,
+            updatedAt: info.mtime.toISOString()
+          });
+        }
+        files.sort((first, second) => (
+          first.type === second.type
+            ? first.name.localeCompare(second.name)
+            : first.type === 'directory' ? -1 : 1
+        ));
+        return sendJson(response, 200, { path, files });
+      }
+
+      if (url.pathname === '/api/files/content' && request.method === 'GET') {
+        const segments = validateFilePath(url.searchParams.get('path'));
+        const filePath = await assertNoSymlinkPath(filesDirectory, segments, { includeLast: false });
+        const fileInfo = await lstat(filePath).catch((error) => {
+          if (error.code === 'ENOENT') throw new HttpError(404, 'File not found.');
+          throw error;
+        });
+        if (!fileInfo.isFile() || fileInfo.size > MAX_FILE_BYTES) {
+          throw new HttpError(fileInfo.isFile() ? 413 : 400, `Only regular text files up to ${MAX_FILE_BYTES} bytes can be opened.`);
+        }
+        const fileHandle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+        try {
+          return sendJson(response, 200, {
+            path: segments.join('/'),
+            content: await fileHandle.readFile({ encoding: 'utf8' })
+          });
+        } finally {
+          await fileHandle.close();
+        }
+      }
+
+      if (url.pathname === '/api/files' && request.method === 'PUT') {
+        const body = await readJson(request);
+        const segments = validateFilePath(body.path);
+        if (typeof body.content !== 'string') throw new HttpError(400, 'File content must be text.');
+        if (Buffer.byteLength(body.content, 'utf8') > MAX_FILE_BYTES) {
+          throw new HttpError(413, `Text files are limited to ${MAX_FILE_BYTES} bytes.`);
+        }
+        const filePath = await assertNoSymlinkPath(filesDirectory, segments, {
+          createDirectories: true,
+          includeLast: false
+        });
+        let isNew = false;
+        try {
+          const existing = await lstat(filePath);
+          if (existing.isSymbolicLink() || !existing.isFile()) {
+            throw new HttpError(400, 'Only regular files can be replaced.');
+          }
+        } catch (error) {
+          if (error.code === 'ENOENT') isNew = true;
+          else throw error;
+        }
+        const tempPath = join(dirname(filePath), `.${basename(filePath)}-${randomUUID()}.tmp`);
+        const fileHandle = await open(tempPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+        try {
+          await fileHandle.writeFile(body.content, 'utf8');
+          await fileHandle.sync();
+        } catch (error) {
+          await fileHandle.close();
+          await unlink(tempPath).catch(() => {});
+          throw error;
+        }
+        await fileHandle.close();
+        await rename(tempPath, filePath);
+        return sendJson(response, isNew ? 201 : 200, { path: segments.join('/') });
+      }
+
+      if (url.pathname === '/api/files' && request.method === 'DELETE') {
+        const segments = validateFilePath(url.searchParams.get('path'));
+        const filePath = await assertNoSymlinkPath(filesDirectory, segments, { includeLast: false });
+        const info = await lstat(filePath).catch((error) => {
+          if (error.code === 'ENOENT') throw new HttpError(404, 'File not found.');
+          throw error;
+        });
+        if (info.isSymbolicLink() || !info.isFile()) throw new HttpError(400, 'Only regular files can be deleted.');
+        await unlink(filePath);
+        response.writeHead(204, { 'Cache-Control': 'no-store' });
+        return response.end();
+      }
+
+      if (url.pathname === '/api/backups' && request.method === 'GET') {
+        const entries = await readdir(backupsDirectory, { withFileTypes: true });
+        const backups = [];
+        for (const entry of entries) {
+          const match = entry.name.match(/^zeefasty-([0-9a-f-]{36})\.sqlite$/i);
+          if (!match || !entry.isFile()) continue;
+          const info = await lstat(join(backupsDirectory, entry.name));
+          if (!info.isFile() || info.isSymbolicLink()) continue;
+          backups.push({ id: match[1], size: info.size, createdAt: info.mtime.toISOString() });
+        }
+        backups.sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+        return sendJson(response, 200, { backups });
+      }
+
+      if (url.pathname === '/api/backups' && request.method === 'POST') {
+        const id = randomUUID();
+        const filePath = join(backupsDirectory, backupName(id));
+        const snapshot = database.serialize();
+        const fileHandle = await open(filePath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+        try {
+          await fileHandle.writeFile(snapshot);
+          await fileHandle.sync();
+          await fileHandle.close();
+        } catch (error) {
+          await fileHandle.close().catch(() => {});
+          await unlink(filePath).catch(() => {});
+          throw error;
+        }
+        const existing = [];
+        for (const entry of await readdir(backupsDirectory, { withFileTypes: true })) {
+          if (!/^zeefasty-[0-9a-f-]{36}\.sqlite$/i.test(entry.name) || !entry.isFile()) continue;
+          const entryPath = join(backupsDirectory, entry.name);
+          const entryInfo = await lstat(entryPath);
+          if (entryInfo.isFile() && !entryInfo.isSymbolicLink()) {
+            existing.push({ path: entryPath, modifiedAt: entryInfo.mtimeMs });
+          }
+        }
+        existing.sort((first, second) => first.modifiedAt - second.modifiedAt);
+        for (const expired of existing.slice(0, Math.max(0, existing.length - MAX_BACKUPS))) {
+          await unlink(expired.path);
+        }
+        const info = await lstat(filePath);
+        return sendJson(response, 201, { backup: { id, size: info.size, createdAt: info.mtime.toISOString() } });
+      }
+
+      const backupPath = url.pathname.match(/^\/api\/backups\/([0-9a-f-]{36})\/download$/i);
+      if (backupPath && request.method === 'GET') {
+        const filePath = join(backupsDirectory, backupName(backupPath[1]));
+        const info = await lstat(filePath).catch((error) => {
+          if (error.code === 'ENOENT') throw new HttpError(404, 'Backup not found.');
+          throw error;
+        });
+        if (!info.isFile() || info.isSymbolicLink()) throw new HttpError(404, 'Backup not found.');
+        const snapshot = await readFile(filePath);
+        response.writeHead(200, {
+          'Cache-Control': 'no-store',
+          'Content-Disposition': `attachment; filename="${backupName(backupPath[1])}"`,
+          'Content-Length': snapshot.length,
+          'Content-Type': 'application/vnd.sqlite3'
+        });
+        return response.end(snapshot);
       }
 
       if (url.pathname === '/api/sites' && request.method === 'GET') {
@@ -285,7 +525,8 @@ export function createApp({
       const staticFiles = new Map([
         ['/', ['index.html', 'text/html; charset=utf-8']],
         ['/index.html', ['index.html', 'text/html; charset=utf-8']],
-        ['/hosting.html', ['hosting.html', 'text/html; charset=utf-8']]
+        ['/hosting.html', ['hosting.html', 'text/html; charset=utf-8']],
+        ['/favicon.svg', ['favicon.svg', 'image/svg+xml']]
       ]);
       const staticFile = staticFiles.get(url.pathname);
       if (staticFile && request.method === 'GET') {

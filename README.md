@@ -40,7 +40,7 @@ The full app needs Node.js 22.13 or newer. It uses Node's built-in SQLite module
    http://127.0.0.1:8080/hosting.html
    ```
 
-   Use **Add site draft**, enter a name and a domain label such as `my-site.example`, then save. This label is not a registered domain. For AI generation, enter a draft name and domain label in **Local AI website builder**, describe the site, and select **Generate with local AI**. Review the sandboxed preview, then select **Save generated draft**. Drafts persist on the device in `data/zeefasty.sqlite`; use **Preview** or **Delete** beside a saved draft to manage it.
+   Use **Add site draft**, enter a name and a domain label such as `my-site.example`, then save. This label is not a registered domain. Use the **File manager** to create, edit, or delete private workspace text files; files are not published or executed. Use **Backups → Create backup** to save a SQLite snapshot, then download it off-device. The latest 10 snapshots are kept. For AI generation, enter a draft name and domain label in **Local AI website builder**, describe the site, and select **Generate with local AI**. Review the sandboxed preview, then select **Save generated draft**. Drafts persist on the device in `data/zeefasty.sqlite`; use **Preview** or **Delete** beside a saved draft to manage it.
 
 6. To stop the server, return to Termux and press **Ctrl+C**. Start it again later with `cd zeefast-site && npm start`.
 
@@ -134,7 +134,7 @@ Free-tier servers are not guaranteed: providers can change or withdraw offers, r
 
 ## Important limits
 
-ZEEFASTY does not create VPS instances, register domains, configure DNS, provision customer databases, or manage email. The VPS setup above uses Caddy for external login and HTTPS; the app itself has no built-in accounts. Keep it behind Caddy authentication and TLS, do not expose port 8080, and do not forward public Ollama endpoints. Customer hosting tools still need separate provider integrations.
+ZEEFASTY does not create VPS instances, register domains, configure DNS, provision customer databases, manage email, or publish workspace files. The file manager works only inside its private data folder; backups are downloadable SQLite snapshots of the draft database. The VPS setup above uses Caddy for external login and HTTPS; the app itself has no built-in accounts. Keep it behind Caddy authentication and TLS, do not expose port 8080, and do not forward public Ollama endpoints. Customer hosting tools still need separate provider integrations.
 
 ## Run the checks
 

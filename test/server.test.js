@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { createApp } from '../server.js';
 
@@ -77,13 +78,21 @@ after(async () => {
 });
 
 test('serves the panel and reports local health', async () => {
-  const [pageResponse, healthResponse] = await Promise.all([
+  const [pageResponse, healthResponse, faviconResponse] = await Promise.all([
     fetch(`${baseUrl}/hosting.html`),
-    fetch(`${baseUrl}/api/health`)
+    fetch(`${baseUrl}/api/health`),
+    fetch(`${baseUrl}/favicon.svg`)
   ]);
   assert.equal(pageResponse.status, 200);
   assert.match(await pageResponse.text(), /ZEEFASTY Cloud/);
-  assert.deepEqual(await healthResponse.json(), { ok: true, storage: 'sqlite', localOnly: true });
+  assert.equal(faviconResponse.status, 200);
+  assert.match(faviconResponse.headers.get('content-type'), /image\/svg\+xml/);
+  assert.deepEqual(await healthResponse.json(), {
+    ok: true,
+    storage: 'sqlite',
+    localOnly: true,
+    publicHostConfigured: false
+  });
 });
 
 test('requires JSON request bodies and rejects non-local Host headers', async () => {
@@ -144,6 +153,99 @@ test('creates, lists, reads, and deletes website drafts', async () => {
   assert.deepEqual((await (await fetch(`${baseUrl}/api/sites`)).json()).sites, []);
 });
 
+test('manages text files under the isolated data directory', async () => {
+  assert.equal(statSync(join(tempDirectory, 'files')).mode & 0o777, 0o700);
+  const create = await fetch(`${baseUrl}/api/files`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: 'public/index.html', content: '<h1>Hello</h1>' })
+  });
+  assert.equal(create.status, 201);
+  assert.equal(statSync(join(tempDirectory, 'files', 'public', 'index.html')).mode & 0o777, 0o600);
+
+  const root = await (await fetch(`${baseUrl}/api/files`)).json();
+  assert.equal(root.files[0].path, 'public');
+  assert.equal(root.files[0].type, 'directory');
+
+  const read = await fetch(`${baseUrl}/api/files/content?path=public%2Findex.html`);
+  assert.deepEqual(await read.json(), { path: 'public/index.html', content: '<h1>Hello</h1>' });
+
+  const update = await fetch(`${baseUrl}/api/files`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: 'public/index.html', content: '<h1>Updated</h1>' })
+  });
+  assert.equal(update.status, 200);
+
+  const remove = await fetch(`${baseUrl}/api/files?path=public%2Findex.html`, { method: 'DELETE' });
+  assert.equal(remove.status, 204);
+  const folder = await (await fetch(`${baseUrl}/api/files?path=public`)).json();
+  assert.deepEqual(folder.files, []);
+});
+
+test('rejects file traversal, hidden paths, oversized files, and symlinks', async () => {
+  for (const path of ['../outside.txt', '.secret', 'folder/../../outside.txt']) {
+    const response = await fetch(`${baseUrl}/api/files`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, content: 'nope' })
+    });
+    assert.equal(response.status, 400, path);
+  }
+
+  const oversized = await fetch(`${baseUrl}/api/files`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: 'too-big.txt', content: 'x'.repeat(200 * 1024 + 1) })
+  });
+  assert.equal(oversized.status, 413);
+
+  const outsidePath = join(tempDirectory, 'outside.txt');
+  writeFileSync(outsidePath, 'private');
+  symlinkSync(outsidePath, join(tempDirectory, 'files', 'leak.txt'));
+  const symlinkRead = await fetch(`${baseUrl}/api/files/content?path=leak.txt`);
+  assert.equal(symlinkRead.status, 400);
+});
+
+test('creates downloadable SQLite snapshots of the saved site drafts', async () => {
+  assert.equal(statSync(join(tempDirectory, 'test.sqlite')).mode & 0o777, 0o600);
+  const siteResponse = await fetch(`${baseUrl}/api/sites`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Backup site', domain: 'backup.example' })
+  });
+  assert.equal(siteResponse.status, 201);
+
+  let latestBackup;
+  for (let index = 0; index < 11; index += 1) {
+    const create = await fetch(`${baseUrl}/api/backups`, { method: 'POST' });
+    assert.equal(create.status, 201);
+    latestBackup = (await create.json()).backup;
+  }
+
+  const list = await (await fetch(`${baseUrl}/api/backups`)).json();
+  assert.equal(list.backups.length, 10);
+  assert.equal(list.backups[0].id, latestBackup.id);
+  assert.equal(statSync(join(tempDirectory, 'backups', `zeefasty-${latestBackup.id}.sqlite`)).mode & 0o777, 0o600);
+
+  const download = await fetch(`${baseUrl}/api/backups/${latestBackup.id}/download`);
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('content-type'), /sqlite3/);
+  const snapshot = new DatabaseSync(':memory:');
+  snapshot.deserialize(Buffer.from(await download.arrayBuffer()));
+  assert.equal(snapshot.prepare('SELECT name FROM sites WHERE domain = ?').get('backup.example').name, 'Backup site');
+  snapshot.close();
+});
+
+test('refuses symlinked file and backup workspace roots', () => {
+  const linkedData = join(tempDirectory, 'linked-data');
+  symlinkSync(tempDirectory, linkedData, 'dir');
+  assert.throws(() => createApp({
+    dbPath: join(linkedData, 'database.sqlite'),
+    ollamaUrl: ''
+  }), /Data path must be a real directory/);
+});
+
 test('refuses Ollama endpoints outside loopback', () => {
   assert.throws(() => createApp({
     dbPath: join(tempDirectory, 'invalid.sqlite'),
@@ -161,6 +263,13 @@ test('allows only a configured public proxy hostname and validates it', async ()
   try {
     assert.equal(await getWithHost(`${publicUrl}/api/health`, 'panel.example.com'), 200);
     assert.equal(await getWithHost(`${publicUrl}/api/health`, 'attacker.example.com'), 403);
+    const health = await fetch(`${publicUrl}/api/health`, { headers: { Host: 'panel.example.com' } });
+    assert.deepEqual(await health.json(), {
+      ok: true,
+      storage: 'sqlite',
+      localOnly: false,
+      publicHostConfigured: true
+    });
   } finally {
     await close(publicApp);
   }

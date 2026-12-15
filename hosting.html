@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101b32">
   <meta name="description" content="ZEEFASTY Cloud hosting control panel preview.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23101b32'/%3E%3Ctext x='50%25' y='52%25' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-size='42' font-weight='700' fill='%2370d8ff'%3EZ%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <title>ZEEFASTY Cloud — Hosting Panel Preview</title>
   <style>
     :root {
@@ -148,6 +148,16 @@
     .builder-result-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; color: var(--muted); font-size: 11px; }
     .builder-result iframe { width: 100%; min-height: 330px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
     .builder-empty { display: grid; min-height: 330px; place-items: center; padding: 20px; border: 1px dashed #d5dce8; border-radius: 9px; color: var(--muted); text-align: center; font-size: 12px; }
+    .managed-panel { margin-top: 18px; scroll-margin-top: 85px; }
+    .managed-panel .panel-head { flex-wrap: wrap; }
+    .managed-panel .panel-head > div { min-width: 180px; }
+    .managed-panel .panel-head .button { flex: 0 0 auto; }
+    .managed-path { display: flex; align-items: center; gap: 8px; padding: 10px 17px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+    .managed-path code { color: var(--ink); }
+    .managed-empty { padding: 18px; color: var(--muted); font-size: 12px; }
+    .managed-actions { display: flex; gap: 9px; }
+    .managed-note { margin: 0; padding: 12px 17px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+    .managed-panel textarea { min-height: 240px; width: 100%; padding: 11px; border: 1px solid #d8deea; border-radius: 8px; color: var(--ink); font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
     .panel { overflow: hidden; }
     .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 19px; border-bottom: 1px solid var(--line); }
     .panel-head h2 { margin: 0; font-size: 15px; }
@@ -304,7 +314,7 @@
           <article class="card stat">
             <div class="stat-label">App server</div>
             <div class="stat-line"><strong class="stat-value" style="font-size:18px" id="server-card-status">Checking…</strong><span class="stat-icon" aria-hidden="true">⌁</span></div>
-            <div class="stat-foot">Local device only</div>
+            <div class="stat-foot">Loopback interface</div>
           </article>
         </section>
 
@@ -358,23 +368,52 @@
               <div class="quick-actions">
                 <button class="button" type="button" data-open-site>＋ Add a site draft</button>
                 <button class="button secondary" type="button" data-preview="Customer database provisioning requires a hosting-provider integration.">▤ Hosting databases</button>
-                <button class="button secondary" type="button" data-preview="Remote file management requires an authenticated hosting-provider integration.">↑ File manager</button>
+                <button class="button secondary" type="button" data-scroll-to="file-manager">↑ Open file manager</button>
               </div>
             </section>
           </div>
         </div>
 
+        <section class="card panel managed-panel" id="file-manager" aria-labelledby="file-manager-title">
+          <div class="panel-head">
+            <div><h2 id="file-manager-title">File manager</h2><p>Manage text files in this app’s private workspace</p></div>
+            <button class="button" type="button" id="new-file">＋ New text file</button>
+          </div>
+          <div class="managed-path"><button class="button secondary" type="button" id="file-up" disabled>↑ Up</button><span>Workspace / <code id="file-current-path">root</code></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Kind</th><th>Size</th><th>Actions</th></tr></thead>
+              <tbody id="file-list"><tr><td colspan="4">Connecting to local file workspace…</td></tr></tbody>
+            </table>
+          </div>
+          <p class="managed-note">Files are private app data; they are not published or executed. Text files are limited to 200 KB. Store your public website with a hosting provider to publish it.</p>
+        </section>
+
+        <section class="card panel managed-panel" id="backups" aria-labelledby="backups-title">
+          <div class="panel-head">
+            <div><h2 id="backups-title">Database backups</h2><p>Downloadable SQLite snapshots of your site-draft database</p></div>
+            <button class="button" type="button" id="create-backup">↻ Create backup</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Created</th><th>File size</th><th>Action</th></tr></thead>
+              <tbody id="backup-list"><tr><td colspan="3">Loading backups…</td></tr></tbody>
+            </table>
+          </div>
+          <p class="managed-note">The newest 10 snapshots are kept. Download a copy off-device. Restoring requires stopping ZEEFASTY and replacing its database file; there is no one-click restore.</p>
+        </section>
+
         <section class="tools-section" aria-labelledby="tools-title">
           <div class="section-heading">
-            <div><h2 id="tools-title">Hosting tools</h2><p>Provider-dependent controls are marked until integrations are configured</p></div>
+            <div><h2 id="tools-title">Hosting tools</h2><p>Local file management and database backups are available; other services need provider integrations</p></div>
           </div>
           <div class="tools-grid">
             <article class="card tool-card" id="domains"><div class="tool-top"><span class="tool-icon" aria-hidden="true">◎</span><span class="tool-state">Not connected</span></div><h3>Domains &amp; DNS</h3><p>Domain records and zone management.</p></article>
             <article class="card tool-card" id="databases"><div class="tool-top"><span class="tool-icon" aria-hidden="true">▤</span><span class="tool-state">Not connected</span></div><h3>Databases</h3><p>Create and manage database services.</p></article>
-            <article class="card tool-card" id="file-manager"><div class="tool-top"><span class="tool-icon" aria-hidden="true">▱</span><span class="tool-state">Not connected</span></div><h3>File manager</h3><p>Browse and deploy website files.</p></article>
+            <article class="card tool-card" id="file-manager-shortcut"><div class="tool-top"><span class="tool-icon" aria-hidden="true">▱</span><span class="tool-state" style="color:var(--green)">Available</span></div><h3>File manager</h3><p>Manage private workspace text files.</p><a class="mini-link" href="#file-manager">Open file manager ↓</a></article>
             <article class="card tool-card" id="email"><div class="tool-top"><span class="tool-icon" aria-hidden="true">✉</span><span class="tool-state">Not connected</span></div><h3>Email accounts</h3><p>Mailboxes and forwarding settings.</p></article>
             <article class="card tool-card" id="ssl"><div class="tool-top"><span class="tool-icon" aria-hidden="true">◇</span><span class="tool-state">Not connected</span></div><h3>SSL / TLS</h3><p>Certificate status and renewal.</p></article>
-            <article class="card tool-card" id="backups"><div class="tool-top"><span class="tool-icon" aria-hidden="true">↻</span><span class="tool-state">Not connected</span></div><h3>Backups</h3><p>Backup schedules and restore points.</p></article>
+            <article class="card tool-card" id="backups-shortcut"><div class="tool-top"><span class="tool-icon" aria-hidden="true">↻</span><span class="tool-state" style="color:var(--green)">Available</span></div><h3>Backups</h3><p>Download SQLite snapshots of saved drafts.</p><a class="mini-link" href="#backups">Open backups ↓</a></article>
             <article class="card tool-card" id="settings"><div class="tool-top"><span class="tool-icon" aria-hidden="true">⚙</span><span class="tool-state">Not connected</span></div><h3>Account settings</h3><p>Profile, access, and provider connections.</p></article>
           </div>
         </section>
@@ -396,6 +435,17 @@
     </form>
   </dialog>
 
+  <dialog id="file-dialog" aria-labelledby="file-dialog-title">
+    <form id="file-form">
+      <div class="dialog-head"><h2 id="file-dialog-title">New text file</h2><button class="button secondary" type="button" data-close-file-dialog aria-label="Close dialog">✕</button></div>
+      <div class="dialog-body">
+        <label for="file-path">Workspace-relative path<input id="file-path" maxlength="240" required placeholder="pages/index.html" autocapitalize="none" spellcheck="false"></label>
+        <label for="file-content">Text content<textarea id="file-content" maxlength="204800" placeholder="Enter text content"></textarea></label>
+      </div>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close-file-dialog>Cancel</button><button class="button" type="submit" id="save-file">Save file</button></div>
+    </form>
+  </dialog>
+
   <script>
     (() => {
       'use strict';
@@ -414,8 +464,16 @@
       const builderEmpty = document.getElementById('builder-empty');
       const siteList = document.getElementById('site-list');
       const siteCount = document.getElementById('site-count');
+      const fileList = document.getElementById('file-list');
+      const fileDialog = document.getElementById('file-dialog');
+      const fileForm = document.getElementById('file-form');
+      const filePathInput = document.getElementById('file-path');
+      const fileContentInput = document.getElementById('file-content');
+      const backupList = document.getElementById('backup-list');
+      const createBackupButton = document.getElementById('create-backup');
       const toast = document.getElementById('toast');
       const apiStatus = document.getElementById('api-status');
+      let currentFolder = '';
       let generatedHtml = '';
       let toastTimer;
 
@@ -522,6 +580,101 @@
         renderSites(sites);
       };
 
+      const formatSize = (bytes) => {
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      };
+
+      const addEmptyRow = (table, columns, message) => {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = columns;
+        cell.className = 'managed-empty';
+        cell.textContent = message;
+        row.append(cell);
+        table.replaceChildren(row);
+      };
+
+      const loadFiles = async (path = currentFolder) => {
+        currentFolder = path;
+        document.getElementById('file-current-path').textContent = path || 'root';
+        document.getElementById('file-up').disabled = !path;
+        const query = path ? `?path=${encodeURIComponent(path)}` : '';
+        const { files } = await request(`/api/files${query}`);
+        fileList.replaceChildren();
+        if (!files.length) {
+          addEmptyRow(fileList, 4, 'This folder is empty. Create a text file to get started.');
+          return;
+        }
+
+        for (const file of files) {
+          const row = document.createElement('tr');
+          const nameCell = document.createElement('td');
+          const name = document.createElement(file.type === 'directory' ? 'button' : 'span');
+          name.textContent = file.name;
+          if (file.type === 'directory') {
+            name.className = 'manage-link';
+            name.type = 'button';
+            name.dataset.fileAction = 'open';
+            name.dataset.filePath = file.path;
+          } else {
+            name.className = 'site-name';
+          }
+          nameCell.append(name);
+
+          const kindCell = document.createElement('td');
+          kindCell.textContent = file.type === 'directory' ? 'Folder' : 'Text file';
+          const sizeCell = document.createElement('td');
+          sizeCell.textContent = file.type === 'file' ? formatSize(file.size) : '—';
+          const actionsCell = document.createElement('td');
+          if (file.type === 'file') {
+            const edit = document.createElement('button');
+            edit.className = 'manage-link';
+            edit.type = 'button';
+            edit.textContent = 'Edit';
+            edit.dataset.fileAction = 'edit';
+            edit.dataset.filePath = file.path;
+            const remove = document.createElement('button');
+            remove.className = 'manage-link';
+            remove.type = 'button';
+            remove.textContent = 'Delete';
+            remove.dataset.fileAction = 'delete';
+            remove.dataset.filePath = file.path;
+            actionsCell.append(edit, document.createTextNode(' · '), remove);
+          } else {
+            actionsCell.textContent = '—';
+          }
+          row.append(nameCell, kindCell, sizeCell, actionsCell);
+          fileList.append(row);
+        }
+      };
+
+      const loadBackups = async () => {
+        const { backups } = await request('/api/backups');
+        backupList.replaceChildren();
+        if (!backups.length) {
+          addEmptyRow(backupList, 3, 'No backups yet. Choose “Create backup” to save a database snapshot.');
+          return;
+        }
+        for (const backup of backups) {
+          const row = document.createElement('tr');
+          const created = document.createElement('td');
+          created.textContent = new Date(backup.createdAt).toLocaleString();
+          const size = document.createElement('td');
+          size.textContent = formatSize(backup.size);
+          const action = document.createElement('td');
+          const download = document.createElement('a');
+          download.className = 'manage-link';
+          download.href = `/api/backups/${encodeURIComponent(backup.id)}/download`;
+          download.textContent = 'Download';
+          download.setAttribute('download', '');
+          action.append(download);
+          row.append(created, size, action);
+          backupList.append(row);
+        }
+      };
+
       const saveSite = async ({ name, domain, html = '' }) => {
         await request('/api/sites', {
           method: 'POST',
@@ -544,6 +697,90 @@
 
       document.querySelectorAll('[data-preview]').forEach((button) => {
         button.addEventListener('click', () => showToast(button.dataset.preview));
+      });
+
+      document.querySelectorAll('[data-scroll-to]').forEach((button) => {
+        button.addEventListener('click', () => {
+          document.getElementById(button.dataset.scrollTo)?.scrollIntoView({ behavior: 'smooth' });
+        });
+      });
+
+      document.getElementById('new-file').addEventListener('click', () => {
+        fileForm.reset();
+        filePathInput.readOnly = false;
+        filePathInput.value = currentFolder ? `${currentFolder}/` : '';
+        document.getElementById('file-dialog-title').textContent = 'New text file';
+        fileDialog.showModal();
+        filePathInput.focus();
+      });
+
+      document.getElementById('file-up').addEventListener('click', () => {
+        currentFolder = currentFolder.split('/').slice(0, -1).join('/');
+        void loadFiles(currentFolder).catch((error) => showToast(error.message));
+      });
+
+      document.querySelectorAll('[data-close-file-dialog]').forEach((button) => {
+        button.addEventListener('click', () => fileDialog.close());
+      });
+
+      fileList.addEventListener('click', async (event) => {
+        const button = event.target.closest('[data-file-action]');
+        if (!button) return;
+        const { fileAction: action, filePath: path } = button.dataset;
+        try {
+          if (action === 'open') {
+            await loadFiles(path);
+          } else if (action === 'edit') {
+            const result = await request(`/api/files/content?path=${encodeURIComponent(path)}`);
+            fileForm.reset();
+            filePathInput.value = result.path;
+            filePathInput.readOnly = true;
+            fileContentInput.value = result.content;
+            document.getElementById('file-dialog-title').textContent = `Edit ${result.path}`;
+            fileDialog.showModal();
+            fileContentInput.focus();
+          } else if (action === 'delete' && window.confirm(`Delete ${path}? This cannot be undone.`)) {
+            await request(`/api/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
+            await loadFiles();
+            showToast('File deleted.');
+          }
+        } catch (error) {
+          showToast(error.message);
+        }
+      });
+
+      fileForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const saveButton = document.getElementById('save-file');
+        saveButton.disabled = true;
+        try {
+          const path = filePathInput.value.trim();
+          await request('/api/files', {
+            method: 'PUT',
+            body: JSON.stringify({ path, content: fileContentInput.value })
+          });
+          currentFolder = path.includes('/') ? path.split('/').slice(0, -1).join('/') : '';
+          await loadFiles(currentFolder);
+          fileDialog.close();
+          showToast('Text file saved in the private workspace.');
+        } catch (error) {
+          showToast(error.message);
+        } finally {
+          saveButton.disabled = false;
+        }
+      });
+
+      createBackupButton.addEventListener('click', async () => {
+        createBackupButton.disabled = true;
+        try {
+          await request('/api/backups', { method: 'POST' });
+          await loadBackups();
+          showToast('SQLite backup created. Download a copy off-device.');
+        } catch (error) {
+          showToast(error.message);
+        } finally {
+          createBackupButton.disabled = false;
+        }
       });
 
       form.addEventListener('submit', async (event) => {
@@ -639,7 +876,7 @@
           await request('/api/health');
           apiStatus.textContent = 'LOCAL BACKEND CONNECTED';
           document.getElementById('server-card-status').textContent = 'Running';
-          await Promise.all([loadSites(), loadAiStatus()]);
+          await Promise.all([loadSites(), loadAiStatus(), loadFiles(), loadBackups()]);
         } catch {
           apiStatus.textContent = 'BACKEND OFFLINE';
           document.getElementById('server-card-status').textContent = 'Offline';
@@ -651,6 +888,8 @@
           cell.textContent = 'Start the local app with npm start to manage site drafts.';
           row.append(cell);
           siteList.append(row);
+          addEmptyRow(fileList, 4, 'Start the local app with npm start to manage workspace files.');
+          addEmptyRow(backupList, 3, 'Start the local app with npm start to create database backups.');
           document.getElementById('ai-card-status').textContent = 'Offline';
           document.getElementById('ai-card-model').textContent = 'Backend required';
           document.getElementById('ai-model-badge').textContent = 'Backend unavailable';
