@@ -4,7 +4,7 @@ A local-first hosting dashboard and website-draft builder. It runs in Termux or 
 
 ## Step-by-step: Termux and your browser
 
-The full app needs Node.js 22.13 or newer. It uses Node's built-in SQLite module and has no npm packages to install. If you are using this before pull request #1 is merged, clone its feature branch:
+The full app needs Node.js 22.13 or newer. It uses Node's built-in SQLite module and has no npm packages to install.
 
 1. Install **Termux from F-Droid or its official GitHub release**, then open Termux.
 2. Install Node.js and Git:
@@ -21,11 +21,9 @@ The full app needs Node.js 22.13 or newer. It uses Node's built-in SQLite module
 3. Download this app:
 
    ```sh
-   git clone --branch copilot/zeefasty-cloud-fullstack --single-branch https://github.com/ZEEFAST/zeefast-site.git
+   git clone https://github.com/ZEEFAST/zeefast-site.git
    cd zeefast-site
    ```
-
-   After the pull request is merged, you can instead use `git clone https://github.com/ZEEFAST/zeefast-site.git` to get the default branch.
 
 4. Run its checks, then start the server:
 
@@ -42,7 +40,7 @@ The full app needs Node.js 22.13 or newer. It uses Node's built-in SQLite module
    http://127.0.0.1:8080/hosting.html
    ```
 
-   Use **Add site draft**, enter a name and a domain label such as `my-site.example`, then save. This label is not a registered domain. For AI generation, enter a draft name and domain label in **Local AI website builder**, describe the site, and select **Generate with local AI**. Review the sandboxed preview, then select **Save generated draft**. Drafts persist on the device in `data/zeefasty.sqlite`; use **Preview** or **Delete** beside a saved draft to manage it.
+   Use **Add site draft**, enter a name and a domain label such as `my-site.example`, then save. This label is not a registered domain. The **File manager** can create, edit, upload, download, and delete private workspace text files; HTML files can be previewed in the sandboxed builder or imported as drafts. Import only pages you own or are authorized to edit. Files are not published or executed and are limited to 200 KB each. Use **Backups → Create backup** to save a SQLite snapshot, then download it off-device. The latest 10 snapshots are kept. For AI generation, enter a draft name and domain label in **Local AI website builder**, describe the site, and select **Generate with local AI**. Review the sandboxed preview, then select **Save generated draft**. For a saved HTML draft, choose **Edit with AI** to request changes, **Duplicate** to make a local copy, or **Download HTML** to export it. AI tools use your saved draft and local Ollama; they do not fetch or copy arbitrary third-party websites. Drafts persist on the device in `data/zeefasty.sqlite`.
 
 6. To stop the server, return to Termux and press **Ctrl+C**. Start it again later with `cd zeefast-site && npm start`.
 
@@ -68,11 +66,11 @@ ZEEFASTY can run on a free-tier VPS **you obtain from a cloud provider**. Free V
 1. Create an Ubuntu 24.04 VM through a provider's currently available free tier. Keep its firewall closed except SSH, HTTP, and HTTPS. Use SSH keys; restrict SSH to your address when the provider supports it.
 2. Create a DNS `A` record such as `panel.example.com` pointing to the VM's public IP. Wait for DNS to resolve.
 3. SSH into the VM and install Git, Node.js 22, and Caddy using the official instructions: [Node.js on Debian/Ubuntu](https://github.com/nodesource/distributions#installation-instructions) and [Caddy install](https://caddyserver.com/docs/install).
-4. Create a dedicated service account and clone the app branch:
+4. Create a dedicated service account and clone the app:
 
    ```sh
    sudo adduser --system --group --home /var/lib/zeefasty zeefasty
-   sudo git clone --branch copilot/zeefasty-cloud-fullstack --single-branch https://github.com/ZEEFAST/zeefast-site.git /opt/zeefasty
+   sudo git clone https://github.com/ZEEFAST/zeefast-site.git /opt/zeefasty
    sudo chown -R root:root /opt/zeefasty
    sudo chmod -R a-w /opt/zeefasty
    sudo install -d -o zeefasty -g zeefasty /var/lib/zeefasty
@@ -125,7 +123,7 @@ ZEEFASTY can run on a free-tier VPS **you obtain from a cloud provider**. Free V
 
 9. Visit `https://panel.example.com` in your browser and authenticate with the Caddy username/password. The app listens only on `127.0.0.1`; Caddy provides public HTTPS and authentication. Do not expose port 8080.
 
-To update, back up `/var/lib/zeefasty`, then pull the branch and restart the app:
+To update, back up `/var/lib/zeefasty`, then pull the latest default branch and restart the app:
 
 ```sh
 sudo git -C /opt/zeefasty pull --ff-only
@@ -136,7 +134,7 @@ Free-tier servers are not guaranteed: providers can change or withdraw offers, r
 
 ## Important limits
 
-ZEEFASTY does not create VPS instances, register domains, configure DNS, provision customer databases, or manage email. The VPS setup above uses Caddy for external login and HTTPS; the app itself has no built-in accounts. Keep it behind Caddy authentication and TLS, do not expose port 8080, and do not forward public Ollama endpoints. Customer hosting tools still need separate provider integrations.
+ZEEFASTY does not create VPS instances, register domains, configure DNS, provision customer databases, manage email, or publish workspace files. The file manager works only inside its private data folder; backups are downloadable SQLite snapshots of the draft database. The VPS setup above uses Caddy for external login and HTTPS; the app itself has no built-in accounts. Keep it behind Caddy authentication and TLS, do not expose port 8080, and do not forward public Ollama endpoints. Customer hosting tools still need separate provider integrations.
 
 ## Run the checks
 

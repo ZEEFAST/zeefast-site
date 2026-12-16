@@ -10,8 +10,9 @@ A Node.js hosting dashboard, SQLite-backed site-draft API, and optional AI websi
 ## Run on a computer or Termux
 
 ```sh
-git clone --branch copilot/zeefasty-cloud-fullstack --single-branch https://github.com/ZEEFAST/zeefast-site.git
+git clone https://github.com/ZEEFAST/zeefast-site.git
 cd zeefast-site
+npm test
 npm start
 ```
 
@@ -23,7 +24,9 @@ pkg install nodejs-lts git
 node --version
 ```
 
-Open <http://127.0.0.1:8080/hosting.html> in a browser on the same device. Keep the Termux session running. Use `Ctrl+C` there to stop the app. Site drafts are stored in `data/zeefasty.sqlite`. Use `npm test` to run the backend checks. After the pull request is merged, clone the default branch without the `--branch` option.
+Open <http://127.0.0.1:8080/hosting.html> in a browser on the same device. Keep the Termux session running. Use `Ctrl+C` there to stop the app. Site drafts are stored in `data/zeefasty.sqlite`. To update the app, enter its folder and run `git pull --ff-only`.
+
+The **File manager** creates, edits, uploads, downloads, and deletes text files under `data/files`; it cannot access other paths and does not publish or execute those files. HTML files can be previewed or imported as drafts. Import only pages you own or are authorized to edit. Files are limited to 200 KB each. **Backups** creates SQLite database snapshots under `data/backups`, retains the newest 10, and lets you download them. Copy backups off-device. To restore manually, stop the app, preserve the current `data/zeefasty.sqlite`, then replace it with a verified backup and restart.
 
 The app binds only to localhost. On a VPS, put it behind Caddy with HTTPS and basic authentication as described in the **Run it on a free-tier VPS** section of [README.md](README.md). Set `PUBLIC_HOST` to the exact panel DNS hostname in the service environment; do not expose port 8080. GitHub Pages can serve the static homepage but cannot run this backend.
 
@@ -53,8 +56,20 @@ Ollama and the Qwen2.5-Coder model run locally and do not require a paid API key
 - `GET /api/sites` — list saved drafts
 - `POST /api/sites` — save a draft (`name`, `domain`, optional `html`)
 - `GET /api/sites/:id` — retrieve a draft
+- `PUT /api/sites/:id` — update a saved draft
+- `POST /api/sites/:id/duplicate` — duplicate a saved draft you own (`name`, `domain`)
+- `GET /api/sites/:id/download` — download the draft as an HTML file
 - `DELETE /api/sites/:id` — delete a draft
+- `GET /api/files?path=folder` — list a managed folder (omit `path` for root)
+- `GET /api/files/content?path=folder/file.txt` — read a text file
+- `GET /api/files/download?path=folder/file.txt` — download a text file
+- `PUT /api/files` — create or replace a text file (`path`, `content`)
+- `DELETE /api/files?path=folder/file.txt` — delete a text file
+- `GET /api/backups` — list database snapshots
+- `POST /api/backups` — create a SQLite database snapshot
+- `GET /api/backups/:id/download` — download a database snapshot
 - `GET /api/ai/status` — check the local Ollama model
 - `POST /api/ai/generate` — generate a static HTML draft (`prompt`)
+- `POST /api/ai/edit` — generate suggested changes for one of your saved drafts (`siteId`, `prompt`)
 
 Run the test suite with `npm test`.
