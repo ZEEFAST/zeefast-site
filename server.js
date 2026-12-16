@@ -110,6 +110,40 @@ function siteSummary(row) {
   };
 }
 
+async function generateWithOllama(ollamaUrl, model, systemPrompt, userPrompt) {
+  if (!ollamaUrl) {
+    throw new HttpError(503, 'Local AI is not configured. Set OLLAMA_URL and restart the app.');
+  }
+  let responseFromModel;
+  try {
+    responseFromModel = await fetch(`${ollamaUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        options: { temperature: 0.25 }
+      }),
+      signal: AbortSignal.timeout(120_000)
+    });
+  } catch {
+    throw new HttpError(503, 'Could not reach Ollama. Start the local Ollama service and retry.');
+  }
+  if (!responseFromModel.ok) {
+    throw new HttpError(502, `Ollama returned HTTP ${responseFromModel.status}. Check the local model service.`);
+  }
+  const data = await responseFromModel.json().catch(() => null);
+  const content = data?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw new HttpError(502, 'Ollama returned an empty response.');
+  }
+  return { html: cleanHtmlDocument(content), model };
+}
+
 async function getOllamaStatus(ollamaUrl, model) {
   if (!ollamaUrl) {
     return { configured: false, reachable: false, model, message: 'Set OLLAMA_URL to enable local AI.' };
@@ -492,11 +526,72 @@ export function createApp({
         return sendJson(response, 201, { site: siteSummary(row) });
       }
 
+      const duplicateSitePath = url.pathname.match(/^\/api\/sites\/([0-9a-f-]{36})\/duplicate$/i);
+      if (duplicateSitePath && request.method === 'POST') {
+        const source = database.prepare('SELECT * FROM sites WHERE id = ?').get(duplicateSitePath[1]);
+        if (!source) throw new HttpError(404, 'Website draft not found.');
+        const body = await readJson(request);
+        const site = validateSite({ ...body, html: source.html });
+        const row = {
+          id: randomUUID(),
+          ...site,
+          status: site.html ? 'ai-draft' : 'draft',
+          created_at: new Date().toISOString()
+        };
+        try {
+          database.prepare(`
+            INSERT INTO sites (id, name, domain, html, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+          `).run(row.id, row.name, row.domain, row.html, row.status, row.created_at);
+        } catch (error) {
+          if (error.code === 'ERR_SQLITE_ERROR' && error.message.includes('UNIQUE constraint failed')) {
+            throw new HttpError(409, 'That domain is already in your site list.');
+          }
+          throw error;
+        }
+        return sendJson(response, 201, { site: siteSummary(row) });
+      }
+
       const sitePath = url.pathname.match(/^\/api\/sites\/([0-9a-f-]{36})$/i);
       if (sitePath && request.method === 'GET') {
         const row = database.prepare('SELECT * FROM sites WHERE id = ?').get(sitePath[1]);
         if (!row) throw new HttpError(404, 'Website draft not found.');
         return sendJson(response, 200, { site: { ...siteSummary(row), html: row.html } });
+      }
+
+      if (sitePath && request.method === 'PUT') {
+        const existing = database.prepare('SELECT * FROM sites WHERE id = ?').get(sitePath[1]);
+        if (!existing) throw new HttpError(404, 'Website draft not found.');
+        const site = validateSite({ ...existing, ...await readJson(request) });
+        const status = site.html ? 'ai-draft' : 'draft';
+        try {
+          database.prepare(`
+            UPDATE sites SET name = ?, domain = ?, html = ?, status = ? WHERE id = ?
+          `).run(site.name, site.domain, site.html, status, sitePath[1]);
+        } catch (error) {
+          if (error.code === 'ERR_SQLITE_ERROR' && error.message.includes('UNIQUE constraint failed')) {
+            throw new HttpError(409, 'That domain is already in your site list.');
+          }
+          throw error;
+        }
+        return sendJson(response, 200, {
+          site: siteSummary({ ...existing, ...site, status })
+        });
+      }
+
+      const siteDownloadPath = url.pathname.match(/^\/api\/sites\/([0-9a-f-]{36})\/download$/i);
+      if (siteDownloadPath && request.method === 'GET') {
+        const site = database.prepare('SELECT id, html FROM sites WHERE id = ?').get(siteDownloadPath[1]);
+        if (!site) throw new HttpError(404, 'Website draft not found.');
+        if (!site.html) throw new HttpError(409, 'This draft has no HTML to download.');
+        const filename = `zeefasty-${site.id}.html`;
+        response.writeHead(200, {
+          'Cache-Control': 'no-store',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Content-Length': Buffer.byteLength(site.html),
+          'Content-Type': 'text/html; charset=utf-8'
+        });
+        return response.end(site.html);
       }
 
       if (sitePath && request.method === 'DELETE') {
@@ -512,41 +607,34 @@ export function createApp({
         if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
           throw new HttpError(400, `Prompt must be 1–${MAX_PROMPT_CHARS} characters.`);
         }
-        if (!normalizedOllamaUrl) {
-          throw new HttpError(503, 'Local AI is not configured. Set OLLAMA_URL and restart the app.');
-        }
+        const result = await generateWithOllama(
+          normalizedOllamaUrl,
+          ollamaModel,
+          'Create a polished, responsive, accessible static website from the user brief. Return only a complete HTML document. Use inline CSS, no external dependencies, no tracking, no credential or payment collection, no scripts, and no impersonation of real third-party services. Keep the output under 180000 characters.',
+          prompt
+        );
+        return sendJson(response, 200, result);
+      }
 
-        let responseFromModel;
-        try {
-          responseFromModel = await fetch(`${normalizedOllamaUrl}/api/chat`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: ollamaModel,
-              stream: false,
-              messages: [
-                {
-                  role: 'system',
-                  content: 'Create a polished, responsive, accessible static website from the user brief. Return only a complete HTML document. Use inline CSS, no external dependencies, no tracking, no credential collection, and no scripts. Keep the output under 180000 characters.'
-                },
-                { role: 'user', content: prompt }
-              ],
-              options: { temperature: 0.25 }
-            }),
-            signal: AbortSignal.timeout(120_000)
-          });
-        } catch {
-          throw new HttpError(503, 'Could not reach Ollama. Start the local Ollama service and retry.');
+      if (url.pathname === '/api/ai/edit' && request.method === 'POST') {
+        const body = await readJson(request);
+        if (typeof body.siteId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.siteId)) {
+          throw new HttpError(400, 'Select one of your saved website drafts to edit.');
         }
-        if (!responseFromModel.ok) {
-          throw new HttpError(502, `Ollama returned HTTP ${responseFromModel.status}. Check the local model service.`);
+        const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+        if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
+          throw new HttpError(400, `Change request must be 1–${MAX_PROMPT_CHARS} characters.`);
         }
-        const data = await responseFromModel.json().catch(() => null);
-        const content = data?.message?.content;
-        if (typeof content !== 'string' || !content.trim()) {
-          throw new HttpError(502, 'Ollama returned an empty response.');
-        }
-        return sendJson(response, 200, { html: cleanHtmlDocument(content), model: ollamaModel });
+        const source = database.prepare('SELECT html FROM sites WHERE id = ?').get(body.siteId);
+        if (!source) throw new HttpError(404, 'Website draft not found.');
+        if (!source.html) throw new HttpError(409, 'This draft has no HTML to edit.');
+        const result = await generateWithOllama(
+          normalizedOllamaUrl,
+          ollamaModel,
+          'Edit only the user-provided HTML draft according to the requested changes. Return one complete HTML document. Keep the existing purpose and content unless asked otherwise. Use inline CSS, no external dependencies, tracking, credential or payment collection, scripts, or third-party impersonation. Do not fetch or reproduce unrelated websites. Keep output under 180000 characters.',
+          `Requested changes:\n${prompt}\n\nExisting saved HTML draft:\n${source.html}`
+        );
+        return sendJson(response, 200, result);
       }
 
       const staticFiles = new Map([

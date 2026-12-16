@@ -328,7 +328,7 @@
               <label for="builder-name">Draft name<input id="builder-name" maxlength="60" required placeholder="My portfolio"></label>
               <label for="builder-domain">Domain label<input id="builder-domain" maxlength="253" required autocapitalize="none" spellcheck="false" placeholder="portfolio.example"></label>
               <label for="builder-prompt">Describe the website<textarea id="builder-prompt" maxlength="6000" required placeholder="A responsive portfolio for a photographer, with an about section, gallery, and contact details."></textarea></label>
-              <p class="builder-help">Uses the local Ollama service; prompts and generated pages are not sent to a paid AI API. Draft domains are labels only and are not registered.</p>
+              <p class="builder-help">Uses local Ollama; prompts and pages stay on this device. Generate new pages or modify a saved draft you own. Import only HTML you own or are authorized to edit; this tool does not copy arbitrary third-party sites. Domain labels are not registered.</p>
               <button class="button" id="generate-button" type="submit">Generate with local AI</button>
               <button class="button secondary" id="save-ai-draft" type="button" disabled>Save generated draft</button>
             </form>
@@ -481,6 +481,9 @@
       const apiStatus = document.getElementById('api-status');
       let currentFolder = '';
       let generatedHtml = '';
+      let duplicateSiteId = '';
+      let siteDialogHtml = '';
+      let editingSite = null;
       let toastTimer;
 
       const showToast = (message) => {
@@ -555,13 +558,69 @@
               const { site: savedSite } = await request(`/api/sites/${encodeURIComponent(site.id)}`);
               setPreview(savedSite.html);
               generatedHtml = '';
+              editingSite = null;
               saveDraftButton.disabled = true;
+              saveDraftButton.textContent = 'Save generated draft';
               builderStatus.textContent = `Previewing saved draft: ${savedSite.name}`;
               document.getElementById('ai-builder').scrollIntoView({ behavior: 'smooth' });
             } catch (error) {
               showToast(error.message);
             }
           });
+          const actions = [previewButton];
+          if (site.status === 'ai-draft') {
+            const editButton = document.createElement('button');
+            editButton.className = 'manage-link';
+            editButton.type = 'button';
+            editButton.textContent = 'Edit with AI';
+            editButton.addEventListener('click', async () => {
+              try {
+                const { site: savedSite } = await request(`/api/sites/${encodeURIComponent(site.id)}`);
+                editingSite = savedSite;
+                builderName.value = savedSite.name;
+                builderDomain.value = savedSite.domain;
+                builderPrompt.value = '';
+                generatedHtml = '';
+                saveDraftButton.disabled = true;
+                saveDraftButton.textContent = 'Save changes to draft';
+                builderPreview.hidden = true;
+                builderEmpty.hidden = false;
+                builderStatus.textContent = `Describe changes to your saved draft: ${savedSite.name}`;
+                document.getElementById('ai-builder').scrollIntoView({ behavior: 'smooth' });
+                builderPrompt.focus();
+              } catch (error) {
+                showToast(error.message);
+              }
+            });
+            actions.push(editButton);
+            const downloadLink = document.createElement('a');
+            downloadLink.className = 'manage-link';
+            downloadLink.href = `/api/sites/${encodeURIComponent(site.id)}/download`;
+            downloadLink.textContent = 'Download HTML';
+            downloadLink.setAttribute('download', '');
+            actions.push(downloadLink);
+          }
+          const duplicateButton = document.createElement('button');
+          duplicateButton.className = 'manage-link';
+          duplicateButton.type = 'button';
+          duplicateButton.textContent = 'Duplicate';
+          duplicateButton.addEventListener('click', async () => {
+            try {
+              const { site: savedSite } = await request(`/api/sites/${encodeURIComponent(site.id)}`);
+              duplicateSiteId = savedSite.id;
+              siteDialogHtml = '';
+              form.reset();
+              document.getElementById('dialog-title').textContent = 'Duplicate saved draft';
+              form.querySelector('[type="submit"]').textContent = 'Save copy';
+              nameInput.value = `${savedSite.name.slice(0, 54)} copy`;
+              domainInput.value = `copy-${crypto.randomUUID().slice(0, 8)}.example`;
+              dialog.showModal();
+              nameInput.focus();
+            } catch (error) {
+              showToast(error.message);
+            }
+          });
+          actions.push(duplicateButton);
           const deleteButton = document.createElement('button');
           deleteButton.className = 'manage-link';
           deleteButton.type = 'button';
@@ -575,7 +634,11 @@
               showToast(error.message);
             }
           });
-          actionCell.append(previewButton, document.createTextNode(' · '), deleteButton);
+          actions.push(deleteButton);
+          actions.forEach((action, index) => {
+            if (index) actionCell.append(document.createTextNode(' · '));
+            actionCell.append(action);
+          });
           row.append(siteCell, statusCell, planCell, actionCell);
           siteList.append(row);
         }
@@ -650,6 +713,13 @@
               preview.dataset.fileAction = 'preview';
               preview.dataset.filePath = file.path;
               actions.push(preview);
+              const importDraft = document.createElement('button');
+              importDraft.className = 'manage-link';
+              importDraft.type = 'button';
+              importDraft.textContent = 'Import as draft';
+              importDraft.dataset.fileAction = 'import';
+              importDraft.dataset.filePath = file.path;
+              actions.push(importDraft);
             }
             const download = document.createElement('a');
             download.className = 'manage-link';
@@ -701,16 +771,19 @@
       };
 
       const saveSite = async ({ name, domain, html = '' }) => {
-        await request('/api/sites', {
+        return request('/api/sites', {
           method: 'POST',
           body: JSON.stringify({ name, domain, html })
         });
-        await loadSites();
       };
 
       document.querySelectorAll('[data-open-site]').forEach((button) => {
         button.addEventListener('click', () => {
+          duplicateSiteId = '';
+          siteDialogHtml = '';
           form.reset();
+          document.getElementById('dialog-title').textContent = 'Add a site draft';
+          form.querySelector('[type="submit"]').textContent = 'Save draft';
           dialog.showModal();
           nameInput.focus();
         });
@@ -815,6 +888,25 @@
             saveDraftButton.disabled = true;
             builderStatus.textContent = `Previewing workspace file: ${result.path}`;
             document.getElementById('ai-builder').scrollIntoView({ behavior: 'smooth' });
+          } else if (action === 'import') {
+            const result = await request(`/api/files/content?path=${encodeURIComponent(path)}`);
+            if (!/<html[\s>]/i.test(result.content)) {
+              showToast('Import requires a complete HTML document.');
+              return;
+            }
+            if (result.content.length > 180000) {
+              showToast('Site drafts are limited to 180,000 characters.');
+              return;
+            }
+            duplicateSiteId = '';
+            siteDialogHtml = result.content;
+            form.reset();
+            document.getElementById('dialog-title').textContent = 'Import an authorized HTML page';
+            form.querySelector('[type="submit"]').textContent = 'Import draft';
+            nameInput.value = path.split('/').at(-1).replace(/\.html?$/i, '').slice(0, 60) || 'Imported page';
+            domainInput.value = `import-${crypto.randomUUID().slice(0, 8)}.example`;
+            dialog.showModal();
+            nameInput.focus();
           } else if (action === 'delete' && window.confirm(`Delete ${path}? This cannot be undone.`)) {
             await request(`/api/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
             await loadFiles();
@@ -863,15 +955,33 @@
         event.preventDefault();
         const name = nameInput.value.trim();
         const domain = domainInput.value.trim().toLowerCase();
+        const wasDuplicate = Boolean(duplicateSiteId);
+        const wasImport = Boolean(siteDialogHtml);
         const validDomain = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
         domainInput.setCustomValidity(validDomain ? '' : 'Enter a domain such as example.com.');
         if (!form.reportValidity()) return;
         const submitButton = form.querySelector('[type="submit"]');
         submitButton.disabled = true;
         try {
-          await saveSite({ name, domain });
+          if (duplicateSiteId) {
+            await request(`/api/sites/${encodeURIComponent(duplicateSiteId)}/duplicate`, {
+              method: 'POST',
+              body: JSON.stringify({ name, domain })
+            });
+            duplicateSiteId = '';
+          } else {
+            await saveSite({ name, domain, html: siteDialogHtml });
+            siteDialogHtml = '';
+          }
           dialog.close();
-          showToast('Site draft saved to local SQLite. No domain was registered.');
+          await loadSites();
+          if (wasImport) {
+            showToast('Authorized HTML imported as a local draft. No domain was registered.');
+          } else if (wasDuplicate) {
+            showToast('Saved draft copied locally. No domain was registered.');
+          } else {
+            showToast('Site draft saved locally. No domain was registered.');
+          }
         } catch (error) {
           showToast(error.message);
         } finally {
@@ -888,13 +998,16 @@
         generateButton.disabled = true;
         builderStatus.textContent = 'Generating with the local model…';
         try {
-          const result = await request('/api/ai/generate', {
+          const result = await request(editingSite ? '/api/ai/edit' : '/api/ai/generate', {
             method: 'POST',
-            body: JSON.stringify({ prompt: builderPrompt.value.trim() })
+            body: JSON.stringify({
+              prompt: builderPrompt.value.trim(),
+              ...(editingSite ? { siteId: editingSite.id } : {})
+            })
           });
           generatedHtml = result.html;
           setPreview(generatedHtml);
-          builderStatus.textContent = `Generated locally with ${result.model}.`;
+          builderStatus.textContent = `${editingSite ? 'Updated' : 'Generated'} locally with ${result.model}.`;
           saveDraftButton.disabled = false;
         } catch (error) {
           builderStatus.textContent = error.message;
@@ -917,12 +1030,27 @@
 
         saveDraftButton.disabled = true;
         try {
-          await saveSite({ name, domain, html: generatedHtml });
-          showToast('AI website draft saved in SQLite. It has not been published.');
+          if (editingSite) {
+            await request(`/api/sites/${encodeURIComponent(editingSite.id)}`, {
+              method: 'PUT',
+              body: JSON.stringify({ name, domain, html: generatedHtml })
+            });
+            await loadSites();
+            editingSite = null;
+            saveDraftButton.textContent = 'Save generated draft';
+            showToast('Updated site draft saved locally. It has not been published.');
+          } else {
+            await saveSite({ name, domain, html: generatedHtml });
+            await loadSites();
+            showToast('AI website draft saved locally. It has not been published.');
+          }
+          generatedHtml = '';
+          saveDraftButton.disabled = true;
+          saveDraftButton.textContent = 'Save generated draft';
         } catch (error) {
           showToast(error.message);
         } finally {
-          saveDraftButton.disabled = false;
+          saveDraftButton.disabled = !generatedHtml;
         }
       });
 

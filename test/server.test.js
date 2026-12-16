@@ -153,6 +153,68 @@ test('creates, lists, reads, and deletes website drafts', async () => {
   assert.deepEqual((await (await fetch(`${baseUrl}/api/sites`)).json()).sites, []);
 });
 
+test('duplicates saved drafts, applies local AI edits, updates, and exports HTML', async () => {
+  const create = await fetch(`${baseUrl}/api/sites`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Owned portfolio',
+      domain: 'owned-portfolio.example',
+      html: '<!doctype html><html><body><h1>Original</h1></body></html>'
+    })
+  });
+  assert.equal(create.status, 201);
+  const { site: source } = await create.json();
+
+  const duplicateResponse = await fetch(`${baseUrl}/api/sites/${source.id}/duplicate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Portfolio copy', domain: 'portfolio-copy.example' })
+  });
+  assert.equal(duplicateResponse.status, 201);
+  const { site: duplicate } = await duplicateResponse.json();
+  assert.notEqual(duplicate.id, source.id);
+  assert.equal(duplicate.status, 'ai-draft');
+  const duplicateRead = await fetch(`${baseUrl}/api/sites/${duplicate.id}`);
+  assert.match((await duplicateRead.json()).site.html, /Original/);
+
+  const missingEdit = await fetch(`${baseUrl}/api/ai/edit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ siteId: '00000000-0000-0000-0000-000000000000', prompt: 'Change the heading.' })
+  });
+  assert.equal(missingEdit.status, 404);
+
+  const editResponse = await fetch(`${baseUrl}/api/ai/edit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ siteId: source.id, prompt: 'Change the page heading.' })
+  });
+  assert.equal(editResponse.status, 200);
+  const edited = await editResponse.json();
+  assert.match(edited.html, /Generated page/);
+  const beforeSave = await fetch(`${baseUrl}/api/sites/${source.id}`);
+  assert.match((await beforeSave.json()).site.html, /Original/);
+
+  const updateResponse = await fetch(`${baseUrl}/api/sites/${source.id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ html: edited.html })
+  });
+  assert.equal(updateResponse.status, 200);
+  assert.equal((await updateResponse.json()).site.status, 'ai-draft');
+
+  const download = await fetch(`${baseUrl}/api/sites/${source.id}/download`);
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('content-disposition'), /attachment; filename="zeefasty-[0-9a-f-]+\.html"/);
+  assert.match(await download.text(), /Generated page/);
+
+  await Promise.all([
+    fetch(`${baseUrl}/api/sites/${source.id}`, { method: 'DELETE' }),
+    fetch(`${baseUrl}/api/sites/${duplicate.id}`, { method: 'DELETE' })
+  ]);
+});
+
 test('manages text files under the isolated data directory', async () => {
   assert.equal(statSync(join(tempDirectory, 'files')).mode & 0o777, 0o700);
   const create = await fetch(`${baseUrl}/api/files`, {
