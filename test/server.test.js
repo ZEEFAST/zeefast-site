@@ -170,6 +170,12 @@ test('manages text files under the isolated data directory', async () => {
   const read = await fetch(`${baseUrl}/api/files/content?path=public%2Findex.html`);
   assert.deepEqual(await read.json(), { path: 'public/index.html', content: '<h1>Hello</h1>' });
 
+  const download = await fetch(`${baseUrl}/api/files/download?path=public%2Findex.html`);
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('content-type'), /text\/plain/);
+  assert.match(download.headers.get('content-disposition'), /filename="index\.html"/);
+  assert.equal(await download.text(), '<h1>Hello</h1>');
+
   const update = await fetch(`${baseUrl}/api/files`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -205,6 +211,8 @@ test('rejects file traversal, hidden paths, oversized files, and symlinks', asyn
   symlinkSync(outsidePath, join(tempDirectory, 'files', 'leak.txt'));
   const symlinkRead = await fetch(`${baseUrl}/api/files/content?path=leak.txt`);
   assert.equal(symlinkRead.status, 400);
+  const symlinkDownload = await fetch(`${baseUrl}/api/files/download?path=leak.txt`);
+  assert.equal(symlinkDownload.status, 400);
 });
 
 test('creates downloadable SQLite snapshots of the saved site drafts', async () => {

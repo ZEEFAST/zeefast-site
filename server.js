@@ -326,6 +326,35 @@ export function createApp({
         }
       }
 
+      if (url.pathname === '/api/files/download' && request.method === 'GET') {
+        const segments = validateFilePath(url.searchParams.get('path'));
+        const filePath = await assertNoSymlinkPath(filesDirectory, segments, { includeLast: false });
+        const fileInfo = await lstat(filePath).catch((error) => {
+          if (error.code === 'ENOENT') throw new HttpError(404, 'File not found.');
+          throw error;
+        });
+        if (!fileInfo.isFile() || fileInfo.size > MAX_FILE_BYTES) {
+          throw new HttpError(fileInfo.isFile() ? 413 : 400, `Only regular text files up to ${MAX_FILE_BYTES} bytes can be downloaded.`);
+        }
+        const fileHandle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+        try {
+          const openedFile = await fileHandle.stat();
+          if (!openedFile.isFile() || openedFile.size > MAX_FILE_BYTES) {
+            throw new HttpError(openedFile.isFile() ? 413 : 400, `Only regular text files up to ${MAX_FILE_BYTES} bytes can be downloaded.`);
+          }
+          const content = await fileHandle.readFile();
+          response.writeHead(200, {
+            'Cache-Control': 'no-store',
+            'Content-Disposition': `attachment; filename="${basename(segments.at(-1))}"`,
+            'Content-Length': content.length,
+            'Content-Type': 'text/plain; charset=utf-8'
+          });
+          return response.end(content);
+        } finally {
+          await fileHandle.close();
+        }
+      }
+
       if (url.pathname === '/api/files' && request.method === 'PUT') {
         const body = await readJson(request);
         const segments = validateFilePath(body.path);

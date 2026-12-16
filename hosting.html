@@ -377,7 +377,11 @@
         <section class="card panel managed-panel" id="file-manager" aria-labelledby="file-manager-title">
           <div class="panel-head">
             <div><h2 id="file-manager-title">File manager</h2><p>Manage text files in this app’s private workspace</p></div>
-            <button class="button" type="button" id="new-file">＋ New text file</button>
+            <div class="top-actions">
+              <button class="button secondary" type="button" id="upload-files">↑ Upload text files</button>
+              <button class="button" type="button" id="new-file">＋ New text file</button>
+              <input id="file-upload" type="file" accept="text/*,.json,.svg,.yaml,.yml,.toml,.ini,.conf,.log" multiple hidden>
+            </div>
           </div>
           <div class="managed-path"><button class="button secondary" type="button" id="file-up" disabled>↑ Up</button><span>Workspace / <code id="file-current-path">root</code></span></div>
           <div class="table-wrap">
@@ -386,7 +390,7 @@
               <tbody id="file-list"><tr><td colspan="4">Connecting to local file workspace…</td></tr></tbody>
             </table>
           </div>
-          <p class="managed-note">Files are private app data; they are not published or executed. Text files are limited to 200 KB. Store your public website with a hosting provider to publish it.</p>
+          <p class="managed-note">Files are private app data; they are not published or executed. Preview HTML in the sandboxed builder; uploads and downloads are text-only, limited to 200 KB per file. Store your public website with a hosting provider to publish it.</p>
         </section>
 
         <section class="card panel managed-panel" id="backups" aria-labelledby="backups-title">
@@ -469,6 +473,8 @@
       const fileForm = document.getElementById('file-form');
       const filePathInput = document.getElementById('file-path');
       const fileContentInput = document.getElementById('file-content');
+      const uploadInput = document.getElementById('file-upload');
+      const uploadButton = document.getElementById('upload-files');
       const backupList = document.getElementById('backup-list');
       const createBackupButton = document.getElementById('create-backup');
       const toast = document.getElementById('toast');
@@ -635,13 +641,32 @@
             edit.textContent = 'Edit';
             edit.dataset.fileAction = 'edit';
             edit.dataset.filePath = file.path;
+            const actions = [edit];
+            if (/\.(?:html?)$/i.test(file.name)) {
+              const preview = document.createElement('button');
+              preview.className = 'manage-link';
+              preview.type = 'button';
+              preview.textContent = 'Preview';
+              preview.dataset.fileAction = 'preview';
+              preview.dataset.filePath = file.path;
+              actions.push(preview);
+            }
+            const download = document.createElement('a');
+            download.className = 'manage-link';
+            download.href = `/api/files/download?path=${encodeURIComponent(file.path)}`;
+            download.textContent = 'Download';
+            download.setAttribute('download', '');
             const remove = document.createElement('button');
             remove.className = 'manage-link';
             remove.type = 'button';
             remove.textContent = 'Delete';
             remove.dataset.fileAction = 'delete';
             remove.dataset.filePath = file.path;
-            actionsCell.append(edit, document.createTextNode(' · '), remove);
+            actions.push(download, remove);
+            actions.forEach((action, index) => {
+              if (index) actionsCell.append(document.createTextNode(' · '));
+              actionsCell.append(action);
+            });
           } else {
             actionsCell.textContent = '—';
           }
@@ -714,6 +739,50 @@
         filePathInput.focus();
       });
 
+      uploadButton.addEventListener('click', () => uploadInput.click());
+
+      uploadInput.addEventListener('change', async () => {
+        const selectedFiles = Array.from(uploadInput.files ?? []);
+        uploadInput.value = '';
+        if (!selectedFiles.length) return;
+        uploadButton.disabled = true;
+        let uploaded = 0;
+        let skipped = 0;
+        const errors = [];
+        try {
+          const query = currentFolder ? `?path=${encodeURIComponent(currentFolder)}` : '';
+          const { files: existingFiles } = await request(`/api/files${query}`);
+          for (const file of selectedFiles) {
+            if (file.size > 200 * 1024) {
+              errors.push(`${file.name}: exceeds 200 KB`);
+              continue;
+            }
+            const path = currentFolder ? `${currentFolder}/${file.name}` : file.name;
+            if (existingFiles.some((entry) => entry.path === path) &&
+                !window.confirm(`Replace ${path}?`)) {
+              skipped += 1;
+              continue;
+            }
+            try {
+              await request('/api/files', {
+                method: 'PUT',
+                body: JSON.stringify({ path, content: await file.text() })
+              });
+              uploaded += 1;
+            } catch (error) {
+              errors.push(`${file.name}: ${error.message}`);
+            }
+          }
+          await loadFiles();
+          const details = errors.length ? ` ${errors[0]}` : '';
+          showToast(`${uploaded} uploaded${skipped ? `, ${skipped} skipped` : ''}.${details}`);
+        } catch (error) {
+          showToast(error.message);
+        } finally {
+          uploadButton.disabled = false;
+        }
+      });
+
       document.getElementById('file-up').addEventListener('click', () => {
         currentFolder = currentFolder.split('/').slice(0, -1).join('/');
         void loadFiles(currentFolder).catch((error) => showToast(error.message));
@@ -739,6 +808,13 @@
             document.getElementById('file-dialog-title').textContent = `Edit ${result.path}`;
             fileDialog.showModal();
             fileContentInput.focus();
+          } else if (action === 'preview') {
+            const result = await request(`/api/files/content?path=${encodeURIComponent(path)}`);
+            setPreview(result.content);
+            generatedHtml = '';
+            saveDraftButton.disabled = true;
+            builderStatus.textContent = `Previewing workspace file: ${result.path}`;
+            document.getElementById('ai-builder').scrollIntoView({ behavior: 'smooth' });
           } else if (action === 'delete' && window.confirm(`Delete ${path}? This cannot be undone.`)) {
             await request(`/api/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
             await loadFiles();

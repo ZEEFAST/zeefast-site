@@ -40,7 +40,7 @@ The full app needs Node.js 22.13 or newer. It uses Node's built-in SQLite module
    http://127.0.0.1:8080/hosting.html
    ```
 
-   Use **Add site draft**, enter a name and a domain label such as `my-site.example`, then save. This label is not a registered domain. Use the **File manager** to create, edit, or delete private workspace text files; files are not published or executed. Use **Backups → Create backup** to save a SQLite snapshot, then download it off-device. The latest 10 snapshots are kept. For AI generation, enter a draft name and domain label in **Local AI website builder**, describe the site, and select **Generate with local AI**. Review the sandboxed preview, then select **Save generated draft**. Drafts persist on the device in `data/zeefasty.sqlite`; use **Preview** or **Delete** beside a saved draft to manage it.
+   Use **Add site draft**, enter a name and a domain label such as `my-site.example`, then save. This label is not a registered domain. The **File manager** can create, edit, upload, download, and delete private workspace text files; HTML files can be previewed in the sandboxed builder. Files are not published or executed and are limited to 200 KB each. Use **Backups → Create backup** to save a SQLite snapshot, then download it off-device. The latest 10 snapshots are kept. For AI generation, enter a draft name and domain label in **Local AI website builder**, describe the site, and select **Generate with local AI**. Review the sandboxed preview, then select **Save generated draft**. Drafts persist on the device in `data/zeefasty.sqlite`; use **Preview** or **Delete** beside a saved draft to manage it.
 
 6. To stop the server, return to Termux and press **Ctrl+C**. Start it again later with `cd zeefast-site && npm start`.
 
