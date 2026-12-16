@@ -231,8 +231,9 @@ test('creates downloadable SQLite snapshots of the saved site drafts', async () 
   const download = await fetch(`${baseUrl}/api/backups/${latestBackup.id}/download`);
   assert.equal(download.status, 200);
   assert.match(download.headers.get('content-type'), /sqlite3/);
-  const snapshot = new DatabaseSync(':memory:');
-  snapshot.deserialize(Buffer.from(await download.arrayBuffer()));
+  const snapshotPath = join(tempDirectory, 'downloaded.sqlite');
+  writeFileSync(snapshotPath, Buffer.from(await download.arrayBuffer()), { mode: 0o600 });
+  const snapshot = new DatabaseSync(snapshotPath);
   assert.equal(snapshot.prepare('SELECT name FROM sites WHERE domain = ?').get('backup.example').name, 'Backup site');
   snapshot.close();
 });

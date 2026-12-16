@@ -392,15 +392,13 @@ export function createApp({
       if (url.pathname === '/api/backups' && request.method === 'POST') {
         const id = randomUUID();
         const filePath = join(backupsDirectory, backupName(id));
-        const snapshot = database.serialize();
-        const fileHandle = await open(filePath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+        const temporaryPath = join(backupsDirectory, `.zeefasty-${id}.tmp`);
         try {
-          await fileHandle.writeFile(snapshot);
-          await fileHandle.sync();
-          await fileHandle.close();
+          database.exec(`VACUUM INTO '${temporaryPath.replaceAll("'", "''")}'`);
+          chmodSync(temporaryPath, 0o600);
+          await rename(temporaryPath, filePath);
         } catch (error) {
-          await fileHandle.close().catch(() => {});
-          await unlink(filePath).catch(() => {});
+          await unlink(temporaryPath).catch(() => {});
           throw error;
         }
         const existing = [];
